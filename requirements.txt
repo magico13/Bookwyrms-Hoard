@@ -8,5 +8,5 @@ SQLAlchemy>=2.0.35
 
 # Development dependencies
 mypy>=1.18.2
-types-requests>=2.32.4
+types-requests>=2.33.0.20261030
 pytest>=8.0.0
