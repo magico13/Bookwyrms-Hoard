@@ -37,7 +37,7 @@ lookup_service = BookLookupService()
 
 # MCP server (exported so mcp_tools can register tools)
 mcp = FastMCP("Bookwyrm's Hoard MCP")
-mcp_app = mcp.http_app(path="/")
+mcp_app = mcp.http_app(path="/", stateless_http=True)
 
 # ------------------------------------------------------------------
 # Pydantic response models (shared by both controllers)
