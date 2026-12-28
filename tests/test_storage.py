@@ -48,6 +48,53 @@ class BookshelfStorageTests(unittest.TestCase):
         self.assertEqual(len(on_shelf), 1)
         self.assertEqual(on_shelf[0].book_info.isbn, "TEST-ISBN")
 
+    def test_hyphenated_isbn_lookup_and_dedupe(self) -> None:
+        """Hyphenated/spaced ISBNs resolve to the stored canonical form."""
+        shelf = Bookshelf(location="Library", name="Hyphen Shelf", rows=2, columns=2)
+        self.storage.add_bookshelf(shelf)
+        location = shelf.get_shelf_location(0, 0)
+
+        record = BookRecord(
+            book_info=BookInfo(
+                isbn="978-0-393-31604-9",
+                title="Surely You're Joking, Mr. Feynman!",
+                authors=["Richard Feynman"],
+            ),
+            home_location=location,
+        )
+        self.storage.add_or_update_book(record)
+
+        # Stored under the canonical form, not the hyphenated one
+        stored = self.storage.get_book("9780393316049")
+        self.assertIsNotNone(stored)
+        assert stored is not None
+        self.assertEqual(stored.book_info.isbn, "9780393316049")
+
+        # Hyphenated and spaced lookups find the same book
+        for query in ("978-0-393-31604-9", "978 0 393 31604 9"):
+            found = self.storage.get_book(query)
+            self.assertIsNotNone(found, f"lookup failed for {query}")
+            assert found is not None
+            self.assertEqual(found.book_info.isbn, "9780393316049")
+
+        # Re-saving with the hyphenated form updates instead of duplicating
+        record.book_info.isbn = "978-0-393-31604-9"
+        self.storage.add_or_update_book(record)
+        self.assertEqual(len(self.storage.get_books()), 1)
+
+        # Removal works with the hyphenated form too
+        self.assertTrue(self.storage.remove_book("978-0-393-31604-9"))
+        self.assertIsNone(self.storage.get_book("9780393316049"))
+
+    def test_fake_isbn_passes_through_unchanged(self) -> None:
+        """Fake ISBNs are not mangled by canonicalization."""
+        fake_isbn = "FAKEabc12345"
+        record = BookRecord(
+            book_info=BookInfo(isbn=fake_isbn, title="Fake Book", authors=["Nobody"])
+        )
+        self.storage.add_or_update_book(record)
+        self.assertIsNotNone(self.storage.get_book(fake_isbn))
+
     def test_search_ranks_multi_term_queries(self) -> None:
         shelf = Bookshelf(location="Library", name="Sci-Fi", rows=2, columns=2)
         self.storage.add_bookshelf(shelf)

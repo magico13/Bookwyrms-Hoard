@@ -20,7 +20,7 @@ A CLI tool for managing book collections and tracking shelf locations.
 ## Installation
 
 1. Clone this repository
-2. Install dependencies:
+2. Install dependencies (requires Python 3.11+):
 
    ```bash
    pip install -r requirements.txt
@@ -244,7 +244,7 @@ ports:
 
 This project uses:
 
-- **isbnlib**: ISBN validation and metadata lookup
+- **isbnlib2**: ISBN validation and metadata lookup (maintained fork of isbnlib)
 - **requests**: HTTP API calls
 - **click**: Command-line interface framework
 - **SQLAlchemy**: SQLite schema management and query builder

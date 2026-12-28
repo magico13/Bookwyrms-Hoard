@@ -25,6 +25,8 @@ from .models import BookInfo
 from .shelf_models import BookRecord, Bookshelf, ShelfLocation
 from .time_utils import normalize_datetime_string
 
+import isbnlib
+
 logger = logging.getLogger(__name__)
 
 DEFAULT_DB_FILENAME = "books.db"
@@ -56,6 +58,19 @@ def _join_optional_list(values: Optional[Sequence[str]]) -> Optional[str]:
 def _tokenize_query(query: str) -> List[str]:
     tokens = re.findall(r"[0-9A-Za-z]+", query)
     return [token.lower() for token in tokens if token]
+
+
+def normalize_isbn_key(isbn: str) -> str:
+    """Normalize an ISBN for consistent storage lookups.
+
+    * Real ISBNs are canonicalized (digits + X only, e.g. ``9780321534965``)
+      so hyphens/spaces don't break lookups.
+    * Fake ISBNs (prefixed with ``FAKE``) pass through unchanged so they aren't mangled.
+    """
+    if not isbn or isbn.startswith("FAKE"):
+        return isbn
+    clean = isbnlib.canonical(isbn)
+    return clean or isbn  # fallback to original if canonical fails
 
 
 class BookshelfStorage:
@@ -192,7 +207,7 @@ class BookshelfStorage:
         return [self._row_to_book_record(row) for row in rows]
 
     def get_book(self, isbn: str) -> Optional[BookRecord]:
-        stmt = self._book_select().where(books_table.c.isbn == isbn)
+        stmt = self._book_select().where(books_table.c.isbn == normalize_isbn_key(isbn))
         with self.engine.connect() as conn:
             row = conn.execute(stmt).mappings().one_or_none()
 
@@ -201,6 +216,8 @@ class BookshelfStorage:
         return self._row_to_book_record(row)
 
     def add_or_update_book(self, book_record: BookRecord) -> None:
+        # Store the canonical form so hyphenated/spaced ISBNs never create duplicates
+        book_record.book_info.isbn = normalize_isbn_key(book_record.book_info.isbn)
         payload = self._book_record_to_row(book_record)
         isbn = book_record.book_info.isbn
         now_iso = utcnow_iso()
@@ -225,7 +242,7 @@ class BookshelfStorage:
     def remove_book(self, isbn: str) -> bool:
         with self.engine.begin() as conn:
             result = conn.execute(
-                books_table.delete().where(books_table.c.isbn == isbn)
+                books_table.delete().where(books_table.c.isbn == normalize_isbn_key(isbn))
             )
         return bool(result.rowcount)
 

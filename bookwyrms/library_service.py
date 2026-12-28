@@ -15,27 +15,18 @@ from typing import Dict, List, Optional
 from fastmcp import FastMCP
 from pydantic import BaseModel
 
-from .storage import BookshelfStorage
+from .storage import BookshelfStorage, normalize_isbn_key
 from .shelf_models import ShelfLocation, Bookshelf, BookRecord
 from .lookup import BookLookupService
 from .models import BookInfo
 from .time_utils import to_utc_iso
 
-import isbnlib
-
 logger = logging.getLogger(__name__)
 
 
 def _normalize_isbn(isbn: str) -> str:
-    """Normalize an ISBN for consistent storage and lookups.
-
-    * Real ISBNs are canonicalized (digits + X only, e.g. ``9780321534965``).
-    * Fake ISBNs (prefixed with ``FAKE``) pass through unchanged so they aren't mangled.
-    """
-    if not isbn or isbn.startswith("FAKE"):
-        return isbn
-    clean = isbnlib.canonical(isbn)
-    return clean or isbn  # fallback to original if canonical fails
+    """Normalize an ISBN for consistent lookups (see :func:`normalize_isbn_key`)."""
+    return normalize_isbn_key(isbn)
 
 
 # ------------------------------------------------------------------

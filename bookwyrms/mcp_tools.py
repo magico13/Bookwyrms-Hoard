@@ -22,6 +22,7 @@ from .library_service import (
     do_add_book,
     do_lookup_book,
     do_remove_book,
+    _normalize_isbn,
 )
 
 # MCP clients may send ISBNs as numbers (e.g. 9780134685991) — coerce to str.
@@ -93,6 +94,8 @@ def checkout_book(isbn: Union[str, int], checked_out_to: str, notes: Optional[st
         return book_record_to_response(record)
     except LibraryError as e:
         raise HTTPException(status_code=e.status_code, detail=e.message)
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error checking out book {isbn}: {e}")
         raise HTTPException(status_code=500, detail="Internal server error during checkout")
@@ -128,6 +131,8 @@ def checkin_book(
         return book_record_to_response(record)
     except LibraryError as e:
         raise HTTPException(status_code=e.status_code, detail=e.message)
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error checking in book {isbn}: {e}")
         raise HTTPException(status_code=500, detail="Internal server error during check-in")
@@ -189,6 +194,8 @@ def add_book(
         return book_record_to_response(record)
     except LibraryError as e:
         raise HTTPException(status_code=e.status_code, detail=e.message)
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error adding book: {e}")
         raise HTTPException(status_code=500, detail="Internal server error adding book")
@@ -220,6 +227,8 @@ def lookup_book(isbn: Union[str, int]) -> BookRecordResponse:
         return book_record_to_response(record)
     except LibraryError as e:
         raise HTTPException(status_code=e.status_code, detail=e.message)
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error looking up book {isbn}: {e}")
         raise HTTPException(status_code=500, detail="Internal server error during lookup")
@@ -240,16 +249,20 @@ def remove_book(isbn: Union[str, int]) -> BookRecordResponse:
     try:
         isbn_str = _to_str(isbn)
         assert isbn_str is not None
+        # Normalize first so hyphenated ISBNs match the stored canonical form
+        isbn_str = _normalize_isbn(isbn_str)
         # get the book record to check if it exists before attempting removal
         record = storage.get_book(isbn_str)
         if record is None:
             raise HTTPException(status_code=404, detail=f"Book with ISBN '{isbn_str}' not found")
         success = do_remove_book(isbn_str)
         if not success:
-            raise HTTPException(status_code=404, detail=f"Book with ISBN '{isbn}' not found")
+            raise HTTPException(status_code=404, detail=f"Book with ISBN '{isbn_str}' not found")
         return book_record_to_response(record)
     except LibraryError as e:
         raise HTTPException(status_code=e.status_code, detail=e.message)
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error removing book {isbn}: {e}")
         raise HTTPException(status_code=500, detail="Internal server error removing book")
