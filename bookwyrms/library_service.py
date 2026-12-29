@@ -17,6 +17,7 @@ from pydantic import BaseModel
 
 from .storage import BookshelfStorage, normalize_isbn_key
 from .shelf_models import ShelfLocation, Bookshelf, BookRecord
+from .person_models import Person, person_key
 from .lookup import BookLookupService
 from .models import BookInfo
 from .time_utils import to_utc_iso
@@ -78,6 +79,14 @@ class BookshelfResponse(BaseModel):
     description: Optional[str] = None
 
 
+class PersonResponse(BaseModel):
+    name: str
+    key: str
+    checkout_count: int = 0
+    first_used_at: Optional[str] = None
+    last_used_at: Optional[str] = None
+
+
 # ------------------------------------------------------------------
 # Converters (domain objects → Pydantic responses)
 # ------------------------------------------------------------------
@@ -124,6 +133,16 @@ def bookshelf_to_response(bookshelf: Bookshelf) -> BookshelfResponse:
         rows=bookshelf.rows,
         columns=bookshelf.columns,
         description=bookshelf.description,
+    )
+
+
+def person_to_response(person: Person) -> PersonResponse:
+    return PersonResponse(
+        name=person.name,
+        key=person.key,
+        checkout_count=person.checkout_count,
+        first_used_at=person.first_used_at,
+        last_used_at=person.last_used_at,
     )
 
 
@@ -188,6 +207,9 @@ def do_checkout_book(
 ) -> BookRecord:
     """Check out a book to a person. Returns the updated BookRecord."""
     isbn = _normalize_isbn(isbn)
+    checked_out_to = " ".join(checked_out_to.split())
+    if not checked_out_to:
+        raise LibraryError("A borrower name is required", status_code=400)
     book_record = storage.get_book(isbn)
     if book_record is None:
         raise LibraryError(f"Book with ISBN {isbn} not found", status_code=404)
@@ -330,6 +352,20 @@ def do_lookup_book(isbn: str) -> BookRecord:
         checked_out_date=None,
         notes=None,
     )
+
+
+def do_list_people() -> List[Person]:
+    """Return every borrower the library has ever checked a book out to."""
+    return storage.get_people()
+
+
+def do_remove_person(name: str) -> bool:
+    """Forget a remembered borrower so they stop appearing as a suggestion."""
+    if not person_key(name):
+        raise LibraryError("Person name must not be empty", status_code=400)
+
+    return storage.remove_person(name)
+
 
 def do_remove_book(isbn: str) -> bool:
     """Permanently remove a book from the library by ISBN. This is a destructive operation and should be used with caution.

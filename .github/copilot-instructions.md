@@ -6,6 +6,7 @@ This is a **type-safe Python CLI tool** for personal library management with bar
 
 - `bookwyrms/models.py` - Core book metadata (`BookInfo` dataclass)  
 - `bookwyrms/shelf_models.py` - Physical shelf management (`Bookshelf`, `ShelfLocation`, `BookRecord`)
+- `bookwyrms/person_models.py` - Known borrowers (`Person` dataclass, `person_key()` normalizer)
 - `bookwyrms/lookup.py` - Multi-source ISBN lookup service (isbnlib → Google Books API fallback)
 - `bookwyrms/storage.py` - SQLite + FTS persistence in `data/books.db`
 - `bookwyrms/storage_json.py` - Legacy JSON storage kept solely for migrations/tests
@@ -54,7 +55,8 @@ Follow the Click pattern in `cli.py`:
 - `bookwyrms/web_api.py` - FastAPI server with full CRUD operations
 - **Start server**: `python main.py web [--reload]`
 - **Documentation**: Available at `http://localhost:8000/docs`
-- **Endpoints**: Search books, get by ISBN, checkout/checkin with optional relocation
+- **Endpoints**: Search books, get by ISBN, checkout/checkin with optional relocation, list/forget saved borrowers (`/api/people`)
+- **Known borrowers**: `bookwyrms/person_models.py` + the `people` table remember every name ever checked out to, recorded in `BookshelfStorage.add_or_update_book()` (covers CLI, REST, and MCP) so the touch kiosk can offer one-tap choices
 
 ### Test Data System
 **CRITICAL**: Always use test data for API testing to protect production library data:

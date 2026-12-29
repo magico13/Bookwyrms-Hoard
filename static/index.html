@@ -66,10 +66,18 @@
                     <!-- Book info will be populated by JavaScript -->
                 </div>
                 <div class="checkout-form">
-                    <label for="checkout-name">Check out to:</label>
-                    <input type="text" id="checkout-name" placeholder="Enter person's name">
+                    <label>Check out to:</label>
+                    <div id="borrower-filter" class="borrower-filter" style="display: none;">
+                        <!-- Alphabet quick filter is populated by JavaScript -->
+                    </div>
+                    <div id="borrower-list" class="borrower-list">
+                        <!-- Known borrowers are populated by JavaScript -->
+                    </div>
+                    <label for="checkout-name" class="borrower-new-label">...or a new name:</label>
+                    <input type="text" id="checkout-name" placeholder="Type a name">
                     <div class="checkout-actions">
                         <button id="confirm-checkout-btn" class="btn btn-primary">Confirm Checkout</button>
+                        <button id="borrower-manage-btn" class="btn btn-secondary borrower-manage" style="display: none;">Manage names</button>
                         <button id="cancel-checkout-btn" class="btn btn-secondary">Cancel</button>
                     </div>
                 </div>

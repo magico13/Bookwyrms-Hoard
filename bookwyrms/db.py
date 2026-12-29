@@ -35,6 +35,16 @@ bookshelves_table = Table(
     Column("description", Text, nullable=True),
 )
 
+people_table = Table(
+    "people",
+    metadata,
+    Column("name_key", Text, primary_key=True),
+    Column("name", Text, nullable=False),
+    Column("checkout_count", Integer, nullable=False, server_default=text("0")),
+    Column("first_used_at", Text, nullable=False),
+    Column("last_used_at", Text, nullable=False),
+)
+
 books_table = Table(
     "books",
     metadata,

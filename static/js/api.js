@@ -90,6 +90,17 @@ class API {
         });
     }
 
+    // People (known borrowers)
+    async getPeople() {
+        return this.request('/api/people');
+    }
+
+    async removePerson(key) {
+        return this.request(`/api/people/${encodeURIComponent(key)}`, {
+            method: 'DELETE'
+        });
+    }
+
     // Shelf operations
     async getShelves() {
         return this.request('/api/shelves');

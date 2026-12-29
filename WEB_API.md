@@ -233,6 +233,9 @@ curl -X POST "http://localhost:8000/api/books/9780134685991/checkout" \
 
 - 404: Book not found
 - 400: Book already checked out
+- 400: Person name is empty
+
+Checking out also records the person in the saved-names list (see [People](#people)), so the kiosk UI can offer them as one-tap choices next time.
 
 #### Check In Book
 
@@ -387,6 +390,65 @@ curl -X DELETE "http://localhost:8000/api/shelves/Library/Old%20Shelf"
 
 - 404: Bookshelf not found
 - 400: Bookshelf has books assigned (includes count of books)
+
+### People
+
+The people list remembers everyone who has ever been typed in as a borrower, so the touch
+kiosk can offer them as one-tap choices instead of bringing up the keyboard. Names are
+matched case-insensitively (`"ada lovelace"` and `"Ada Lovelace"` are the same person).
+
+#### Get All People
+
+```http
+GET /api/people
+```
+
+List known borrowers, most recently used first.
+
+**Example:**
+
+```bash
+curl "http://localhost:8000/api/people"
+```
+
+**Response:**
+
+```json
+[
+  {
+    "name": "Ada Lovelace",
+    "key": "ada lovelace",
+    "checkout_count": 4,
+    "first_used_at": "2025-01-15T09:30:00+00:00",
+    "last_used_at": "2025-03-02T18:45:00+00:00"
+  }
+]
+```
+
+`key` is the normalized name used by the delete endpoint.
+
+#### Forget a Person
+
+```http
+DELETE /api/people/{name}
+```
+
+Remove a person from the saved-names list. Books they currently have checked out keep their
+`checked_out_to` value; the name simply stops being offered as a shortcut.
+
+**Parameters:**
+
+- `name`: The normalized `key` of the person (e.g. `ada%20lovelace`)
+
+**Example:**
+
+```bash
+curl -X DELETE "http://localhost:8000/api/people/ada%20lovelace"
+```
+
+**Error Cases:**
+
+- 404: Person not in the saved list
 
 ### System
 

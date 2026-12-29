@@ -5,6 +5,7 @@ from __future__ import annotations
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Optional
 
 from bookwyrms.models import BookInfo
 from bookwyrms.shelf_models import BookRecord, Bookshelf
@@ -94,6 +95,100 @@ class BookshelfStorageTests(unittest.TestCase):
         )
         self.storage.add_or_update_book(record)
         self.assertIsNotNone(self.storage.get_book(fake_isbn))
+
+    def _add_checked_out_book(self, isbn: str, borrower: Optional[str]) -> BookRecord:
+        record = BookRecord(
+            book_info=BookInfo(isbn=isbn, title=f"Book {isbn}", authors=["Someone"]),
+            checked_out_to=borrower,
+        )
+        self.storage.add_or_update_book(record)
+        return record
+
+    def test_checkout_records_known_people(self) -> None:
+        """Checkouts populate the pick list and de-duplicate names case-insensitively."""
+        self._add_checked_out_book("9780000000101", "Ada Lovelace")
+
+        people = self.storage.get_people()
+        self.assertEqual(len(people), 1)
+        self.assertEqual(people[0].name, "Ada Lovelace")
+        self.assertEqual(people[0].checkout_count, 1)
+        self.assertIsNotNone(people[0].last_used_at)
+
+        # Same borrower, different spacing/casing, on another book -> same entry
+        self._add_checked_out_book("9780000000102", "  ada   lovelace ")
+        people = self.storage.get_people()
+        self.assertEqual(len(people), 1)
+        self.assertEqual(people[0].checkout_count, 2)
+        self.assertEqual(people[0].name, "ada lovelace")
+
+        # Re-saving an already checked-out book is not a new checkout
+        stored = self.storage.get_book("9780000000101")
+        self.assertIsNotNone(stored)
+        assert stored is not None
+        stored.notes = "updated notes"
+        self.storage.add_or_update_book(stored)
+        self.assertEqual(self.storage.get_people()[0].checkout_count, 2)
+
+        # Checking in and back out to the same person counts again
+        self.storage.add_or_update_book(
+            BookRecord(
+                book_info=BookInfo(isbn="9780000000101", title="Book 9780000000101", authors=["Someone"]),
+                checked_out_to=None,
+            )
+        )
+        self.storage.add_or_update_book(
+            BookRecord(
+                book_info=BookInfo(isbn="9780000000101", title="Book 9780000000101", authors=["Someone"]),
+                checked_out_to="Ada Lovelace",
+            )
+        )
+        self.assertEqual(self.storage.get_people()[0].checkout_count, 3)
+
+        # Blank borrowers are never recorded
+        self._add_checked_out_book("9780000000103", "   ")
+        self.assertEqual(len(self.storage.get_people()), 1)
+
+    def test_remove_person_forgets_borrower(self) -> None:
+        self._add_checked_out_book("9780000000201", "Grace Hopper")
+        self.assertTrue(self.storage.remove_person("grace   hopper"))
+        self.assertFalse(self.storage.remove_person("Grace Hopper"))
+        self.assertEqual(self.storage.get_people(), [])
+
+        # Books keep their checkout record even after the name is forgotten
+        stored = self.storage.get_book("9780000000201")
+        self.assertIsNotNone(stored)
+        assert stored is not None
+        self.assertEqual(stored.checked_out_to, "Grace Hopper")
+
+    def test_people_backfilled_from_existing_checkouts(self) -> None:
+        """Existing checkouts seed the pick list, most recently used first."""
+        older = BookRecord(
+            book_info=BookInfo(isbn="9780000000301", title="Old Borrow", authors=["Someone"]),
+            checked_out_to="Legacy User",
+            checked_out_date="2024-01-01T00:00:00+00:00",
+        )
+        newer = BookRecord(
+            book_info=BookInfo(isbn="9780000000302", title="New Borrow", authors=["Someone"]),
+            checked_out_to="Recent User",
+            checked_out_date="2025-06-01T00:00:00+00:00",
+        )
+        # Written with a storage instance whose people table didn't exist yet
+        legacy_storage = BookshelfStorage(db_path=self.db_path)
+        legacy_storage.add_or_update_book(older)
+        legacy_storage.add_or_update_book(newer)
+        legacy_storage.remove_person("Legacy User")  # simulate partial backfill state
+        legacy_storage.remove_person("Recent User")
+
+        # Reopening the same database backfills the missing names
+        reopened = BookshelfStorage(db_path=self.db_path)
+        people = reopened.get_people()
+        self.assertEqual([p.name for p in people], ["Recent User", "Legacy User"])
+        self.assertEqual([p.checkout_count for p in people], [0, 0])
+        self.assertEqual(people[0].last_used_at, "2025-06-01T00:00:00+00:00")
+
+        # Backfill is idempotent and doesn't clobber usage counts
+        reopened_again = BookshelfStorage(db_path=self.db_path)
+        self.assertEqual(len(reopened_again.get_people()), 2)
 
     def test_search_ranks_multi_term_queries(self) -> None:
         shelf = Bookshelf(location="Library", name="Sci-Fi", rows=2, columns=2)

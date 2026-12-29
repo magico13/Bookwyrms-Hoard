@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
 from sqlalchemy import Select, and_, func, or_, select, text
-from sqlalchemy.engine import Engine, RowMapping
+from sqlalchemy.engine import Connection, Engine, RowMapping
 from sqlalchemy.exc import IntegrityError
 
 from .db import (
@@ -19,9 +19,11 @@ from .db import (
     bookshelves_table,
     create_sqlite_engine,
     initialize_database,
+    people_table,
     utcnow_iso,
 )
 from .models import BookInfo
+from .person_models import Person, person_key
 from .shelf_models import BookRecord, Bookshelf, ShelfLocation
 from .time_utils import normalize_datetime_string
 
@@ -91,6 +93,7 @@ class BookshelfStorage:
         initialize_database(self.engine)
         self._legacy_warning_emitted = False
         self._maybe_warn_about_legacy_json()
+        self._backfill_people_from_books()
 
     # ------------------------------------------------------------------
     # Shelf helpers
@@ -223,11 +226,13 @@ class BookshelfStorage:
         now_iso = utcnow_iso()
 
         with self.engine.begin() as conn:
-            existing = conn.execute(
-                select(books_table.c.isbn).where(books_table.c.isbn == isbn)
+            previous = conn.execute(
+                select(books_table.c.isbn, books_table.c.checked_out_to).where(
+                    books_table.c.isbn == isbn
+                )
             ).first()
 
-            if existing:
+            if previous:
                 payload["updated_at"] = now_iso
                 conn.execute(
                     books_table.update()
@@ -238,6 +243,14 @@ class BookshelfStorage:
                 payload.setdefault("created_at", now_iso)
                 payload.setdefault("updated_at", now_iso)
                 conn.execute(books_table.insert().values(**payload))
+
+            # Remember anyone the book is checked out to so the kiosk can offer them
+            # again. Only a real transition counts as a new checkout, so re-saving an
+            # already checked-out book (notes, relocation) doesn't inflate the tally.
+            previous_borrower = previous[1] if previous else None
+            borrower = book_record.checked_out_to
+            if borrower and person_key(borrower) != person_key(previous_borrower or ""):
+                self._upsert_person(conn, borrower, now_iso, increment=True)
 
     def remove_book(self, isbn: str) -> bool:
         with self.engine.begin() as conn:
@@ -328,6 +341,122 @@ class BookshelfStorage:
                     ordered_rows.setdefault(row["isbn"], row)
 
         return [self._row_to_book_record(row) for row in ordered_rows.values()]
+
+    # ------------------------------------------------------------------
+    # People helpers (known borrowers)
+    # ------------------------------------------------------------------
+    def get_people(self) -> List[Person]:
+        """Return every remembered borrower, most recently used first."""
+        stmt = select(people_table).order_by(
+            people_table.c.last_used_at.desc(), func.lower(people_table.c.name)
+        )
+        with self.engine.connect() as conn:
+            rows = conn.execute(stmt).mappings().all()
+
+        return [
+            Person(
+                name=row["name"],
+                checkout_count=row["checkout_count"],
+                first_used_at=row["first_used_at"],
+                last_used_at=row["last_used_at"],
+            )
+            for row in rows
+        ]
+
+    def remove_person(self, name: str) -> bool:
+        """Forget a borrower by name (case/whitespace-insensitive)."""
+        key = person_key(name)
+        if not key:
+            return False
+
+        with self.engine.begin() as conn:
+            result = conn.execute(people_table.delete().where(people_table.c.name_key == key))
+        return bool(result.rowcount)
+
+    def _upsert_person(
+        self,
+        conn: Connection,
+        name: str,
+        timestamp: str,
+        *,
+        increment: bool,
+    ) -> None:
+        """Insert or update a borrower within an existing transaction."""
+        display_name = " ".join(name.split())
+        key = person_key(display_name)
+        if not key:
+            return
+
+        row = conn.execute(
+            select(people_table).where(people_table.c.name_key == key)
+        ).mappings().one_or_none()
+
+        if row is None:
+            conn.execute(
+                people_table.insert().values(
+                    name_key=key,
+                    name=display_name,
+                    checkout_count=1 if increment else 0,
+                    first_used_at=timestamp,
+                    last_used_at=timestamp,
+                )
+            )
+            return
+
+        conn.execute(
+            people_table.update()
+            .where(people_table.c.name_key == key)
+            .values(
+                name=display_name,
+                checkout_count=(row["checkout_count"] + 1) if increment else row["checkout_count"],
+                last_used_at=timestamp,
+            )
+        )
+
+    def _backfill_people_from_books(self) -> None:
+        """Seed the people table from checkout data that predates it."""
+        stmt = (
+            select(books_table.c.checked_out_to, books_table.c.checked_out_date)
+            .where(books_table.c.checked_out_to.is_not(None))
+        )
+        with self.engine.connect() as conn:
+            rows = conn.execute(stmt).mappings().all()
+            existing = {
+                row["name_key"]
+                for row in conn.execute(
+                    select(people_table.c.name_key)
+                ).mappings()
+            }
+
+        missing: Dict[str, tuple[str, Optional[str]]] = {}
+        for row in rows:
+            raw_name = row["checked_out_to"]
+            if not raw_name:
+                continue
+            key = person_key(raw_name)
+            if not key or key in existing:
+                continue
+            checkout_date = normalize_datetime_string(row["checked_out_date"])
+            known = missing.get(key)
+            if known is None or (checkout_date or "") > (known[1] or ""):
+                missing[key] = (" ".join(raw_name.split()), checkout_date)
+
+        if not missing:
+            return
+
+        fallback = utcnow_iso()
+        with self.engine.begin() as conn:
+            for key, (display_name, checkout_date) in missing.items():
+                timestamp = checkout_date or fallback
+                conn.execute(
+                    people_table.insert().values(
+                        name_key=key,
+                        name=display_name,
+                        checkout_count=0,
+                        first_used_at=timestamp,
+                        last_used_at=timestamp,
+                    )
+                )
 
     # ------------------------------------------------------------------
     # Internal helpers

@@ -9,13 +9,18 @@ class KioskApp {
         this.currentScreen = 'search';
         this.shelves = [];
         this.selectedLocation = null;
-        
+        this.people = [];
+        this.selectedBorrower = null;
+        this.borrowerManaging = false;
+        this.borrowerLetter = null;
+
         this.init();
     }
 
     init() {
         this.setupEventListeners();
         this.loadShelves();
+        this.loadPeople();
         this.showScreen('search');
         this.focusSearchInput();
     }
@@ -36,7 +41,8 @@ class KioskApp {
         // Checkout flow
         document.getElementById('confirm-checkout-btn').addEventListener('click', () => this.confirmCheckout());
         document.getElementById('cancel-checkout-btn').addEventListener('click', () => this.showBookScreen());
-        
+        document.getElementById('borrower-manage-btn').addEventListener('click', () => this.toggleBorrowerManage());
+
         // Add enter key handler for checkout name input
         document.getElementById('checkout-name').addEventListener('keypress', (e) => {
             if (e.key === 'Enter') this.confirmCheckout();
@@ -102,10 +108,9 @@ class KioskApp {
             this.focusSearchInput();
         } else if (screenName === 'checkout') {
             this.updateCheckoutBookInfo();
-            setTimeout(() => {
-                const nameInput = document.getElementById('checkout-name');
-                if (nameInput) nameInput.focus();
-            }, 100);
+            // No autofocus: the borrower buttons cover the common case, and popping
+            // the on-screen keyboard on a touch kiosk is more annoying than helpful.
+            this.resetCheckoutForm();
         } else if (screenName === 'checkin') {
             this.updateCheckinBookInfo();
         }
@@ -132,6 +137,167 @@ class KioskApp {
                 <div class="text-muted">ISBN: ${bookInfo.isbn || 'N/A'}</div>
             </div>
         `;
+    }
+
+    resetCheckoutForm() {
+        const nameInput = document.getElementById('checkout-name');
+        if (nameInput) nameInput.value = '';
+
+        this.selectedBorrower = null;
+        this.borrowerManaging = false;
+        this.borrowerLetter = null;
+        this.renderBorrowerList();
+    }
+
+    borrowerInitial(person) {
+        const first = (person.name || '').trim().charAt(0).toUpperCase();
+        return /[A-Z]/.test(first) ? first : '#';
+    }
+
+    filteredBorrowers() {
+        if (!this.borrowerLetter) return this.people;
+
+        return this.people.filter(person => this.borrowerInitial(person) === this.borrowerLetter);
+    }
+
+    async loadPeople() {
+        try {
+            const response = await api.getPeople();
+            this.people = Array.isArray(response) ? response : [];
+        } catch (error) {
+            console.error('Failed to load known borrowers:', error);
+            this.people = [];
+        }
+
+        this.renderBorrowerList();
+    }
+
+    renderBorrowerList() {
+        const listElement = document.getElementById('borrower-list');
+        const filterElement = document.getElementById('borrower-filter');
+        const manageButton = document.getElementById('borrower-manage-btn');
+        if (!listElement) return;
+
+        // Drop a filter that no longer matches anything (e.g. after deleting a name)
+        if (this.borrowerLetter && this.borrowerLetter !== '#' && !this.people.some(person => this.borrowerInitial(person) === this.borrowerLetter)) {
+            this.borrowerLetter = null;
+        }
+
+        // A selection the user just forgot should not linger in the input
+        if (this.selectedBorrower && !this.people.some(person => person.key === this.selectedBorrower)) {
+            this.selectedBorrower = null;
+            const staleInput = document.getElementById('checkout-name');
+            if (staleInput) staleInput.value = '';
+        }
+
+        if (manageButton) {
+            manageButton.style.display = this.people.length ? '' : 'none';
+            manageButton.textContent = this.borrowerManaging ? 'Done' : 'Manage names';
+            manageButton.classList.toggle('active', this.borrowerManaging);
+        }
+
+        // The alphabet shortcut only earns its space once the list outgrows a
+        // couple of rows of chips; below that, scanning is faster than filtering.
+        const letters = [...new Set(this.people.map(person => this.borrowerInitial(person)))].sort();
+        const showFilter = letters.length > 1 && this.people.length > 8;
+        if (filterElement) {
+            filterElement.style.display = showFilter ? '' : 'none';
+            filterElement.innerHTML = '';
+            const options = ['All', ...letters];
+            options.forEach(option => {
+                const isAll = option === 'All';
+                const letter = isAll ? null : option;
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'borrower-filter-letter';
+                if (isAll ? !this.borrowerLetter : letter === this.borrowerLetter) {
+                    button.classList.add('active');
+                }
+                button.textContent = option;
+                button.addEventListener('click', () => this.filterBorrowers(letter));
+                filterElement.appendChild(button);
+            });
+        }
+
+        listElement.innerHTML = '';
+
+        if (!this.people.length) {
+            const empty = document.createElement('div');
+            empty.className = 'borrower-empty';
+            empty.textContent = "No borrowers saved yet — type a name below and it will be remembered.";
+            listElement.appendChild(empty);
+            return;
+        }
+
+        const visible = this.filteredBorrowers();
+        if (!visible.length) {
+            const empty = document.createElement('div');
+            empty.className = 'borrower-empty';
+            empty.textContent = 'No names start with that letter.';
+            listElement.appendChild(empty);
+            return;
+        }
+
+        visible.forEach(person => {
+            const chip = document.createElement('button');
+            chip.type = 'button';
+            chip.className = 'borrower-chip';
+            if (!this.borrowerManaging && person.key === this.selectedBorrower) {
+                chip.classList.add('selected');
+            }
+
+            const label = document.createElement('span');
+            label.textContent = person.name;
+            chip.appendChild(label);
+
+            if (this.borrowerManaging) {
+                const removeMark = document.createElement('span');
+                removeMark.className = 'borrower-remove';
+                removeMark.textContent = '✕';
+                chip.appendChild(removeMark);
+            }
+
+            chip.addEventListener('click', () => this.handleBorrowerClick(person));
+            listElement.appendChild(chip);
+        });
+    }
+
+    handleBorrowerClick(person) {
+        if (this.borrowerManaging) {
+            this.removeBorrower(person);
+            return;
+        }
+
+        this.selectedBorrower = person.key;
+        const nameInput = document.getElementById('checkout-name');
+        if (nameInput) nameInput.value = person.name;
+        this.renderBorrowerList();
+    }
+
+    async removeBorrower(person) {
+        try {
+            await api.removePerson(person.key);
+            this.people = this.people.filter(p => p.key !== person.key);
+            this.renderBorrowerList();
+            this.showModal('success-modal', 'Removed', `${person.name} was removed from the saved names.`);
+        } catch (error) {
+            console.error('Failed to remove borrower:', error);
+            this.showModal('error-modal', 'Error', error.message);
+        }
+    }
+
+    toggleBorrowerManage() {
+        this.borrowerManaging = !this.borrowerManaging;
+        // Leaving manage mode keeps the picked name in the input; entering it drops
+        // the highlight so a tap can't be confused with a removal.
+        if (this.borrowerManaging) this.selectedBorrower = null;
+        this.renderBorrowerList();
+    }
+
+    filterBorrowers(letter) {
+        // Tapping the active letter (or "All") clears the filter
+        this.borrowerLetter = this.borrowerLetter === letter ? null : letter;
+        this.renderBorrowerList();
     }
 
     updateCheckinBookInfo() {
@@ -515,9 +681,12 @@ class KioskApp {
         try {
             await api.checkoutBook(this.currentBook.book_info.isbn, name);
             this.showModal('success-modal', 'Success!', `Book checked out to ${name}.`);
-            
+
             // Update current book status
             this.currentBook.checked_out_to = name;
+
+            // Refresh the pick list so a newly typed name is available next time
+            await this.loadPeople();
             
             setTimeout(() => {
                 this.hideModal('success-modal');

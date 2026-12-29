@@ -24,12 +24,16 @@ from .library_service import (
     storage,
     BookRecordResponse,
     BookshelfResponse,
+    PersonResponse,
     book_record_to_response,
     bookshelf_to_response,
+    person_to_response,
     do_checkout_book,
     do_checkin_book,
     do_add_book,
     do_lookup_book,
+    do_list_people,
+    do_remove_person,
 )
 
 # Import mcp_tools to register MCP tool decorators
@@ -297,6 +301,32 @@ async def delete_shelf(location: str, name: str) -> Dict[str, str]:
     except Exception as e:
         logger.error(f"Error deleting shelf {location}/{name}: {e}")
         raise HTTPException(status_code=500, detail="Internal server error deleting shelf")
+
+@app.get("/api/people")
+async def get_people() -> List[PersonResponse]:
+    """Return every known borrower, most recently used first."""
+    try:
+        return [person_to_response(person) for person in do_list_people()]
+    except Exception as e:
+        logger.error(f"Error retrieving people: {e}")
+        raise HTTPException(status_code=500, detail="Internal server error getting people")
+
+
+@app.delete("/api/people/{name}")
+async def delete_person(name: str) -> Dict[str, str]:
+    """Forget a known borrower (use the `key` value from /api/people)."""
+    try:
+        if not do_remove_person(name):
+            raise HTTPException(status_code=404, detail=f"Person '{name}' not found")
+        return {"message": f"Successfully forgot borrower '{name}'"}
+    except LibraryError as e:
+        raise HTTPException(status_code=e.status_code, detail=e.message)
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error deleting person {name}: {e}")
+        raise HTTPException(status_code=500, detail="Internal server error deleting person")
+
 
 @app.delete("/api/books/{isbn}")
 async def delete_book(isbn: str) -> Dict[str, str]:

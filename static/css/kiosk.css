@@ -119,9 +119,13 @@ body {
     touch-action: manipulation; /* Improve touch responsiveness */
 }
 
-.btn:hover {
-    transform: translateY(-2px);
-    box-shadow: var(--shadow);
+/* Hover effects are limited to real pointer devices; touchscreens keep
+   :hover applied after a tap, which would leave buttons stuck raised. */
+@media (hover: hover) {
+    .btn:hover {
+        transform: translateY(-2px);
+        box-shadow: var(--shadow);
+    }
 }
 
 .btn:active {
@@ -133,8 +137,10 @@ body {
     color: white;
 }
 
-.btn-primary:hover {
-    background-color: var(--accent-blue-hover);
+@media (hover: hover) {
+    .btn-primary:hover {
+        background-color: var(--accent-blue-hover);
+    }
 }
 
 .btn-secondary {
@@ -143,8 +149,10 @@ body {
     border: 2px solid var(--border-color);
 }
 
-.btn-secondary:hover {
-    background-color: var(--border-color);
+@media (hover: hover) {
+    .btn-secondary:hover {
+        background-color: var(--border-color);
+    }
 }
 
 .btn-success {
@@ -152,8 +160,10 @@ body {
     color: white;
 }
 
-.btn-success:hover {
-    background-color: var(--accent-green-hover);
+@media (hover: hover) {
+    .btn-success:hover {
+        background-color: var(--accent-green-hover);
+    }
 }
 
 .btn-danger {
@@ -161,8 +171,10 @@ body {
     color: white;
 }
 
-.btn-danger:hover {
-    background-color: var(--accent-red-hover);
+@media (hover: hover) {
+    .btn-danger:hover {
+        background-color: var(--accent-red-hover);
+    }
 }
 
 .btn:disabled {
@@ -334,9 +346,11 @@ body {
     width: 40px;
 }
 
-.shelf-cell:hover {
-    background-color: var(--border-color);
-    transform: scale(1.05);
+@media (hover: hover) {
+    .shelf-cell:hover {
+        background-color: var(--border-color);
+        transform: scale(1.05);
+    }
 }
 
 .shelf-cell.home {
@@ -358,11 +372,12 @@ body {
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: center;
-    height: 100%;
+    /* "safe" keeps the top reachable when a long pick list makes the content taller */
+    justify-content: safe center;
+    min-height: 100%;
     max-width: 600px;
     margin: 0 auto;
-    gap: 30px;
+    gap: 20px;
 }
 
 #checkout-book-info, #checkin-book-info {
@@ -372,6 +387,14 @@ body {
     border: 1px solid var(--border-color);
     width: 100%;
     text-align: center;
+}
+
+#checkout-book-info {
+    padding: 12px 20px;
+}
+
+#checkout-book-info h3 {
+    font-size: 24px;
 }
 
 .checkout-form {
@@ -387,13 +410,105 @@ body {
 
 .checkout-form input {
     width: 100%;
-    padding: 20px;
+    padding: 16px 20px;
     font-size: 20px;
     background-color: var(--bg-secondary);
     color: var(--text-primary);
     border: 2px solid var(--border-color);
     border-radius: 8px;
-    margin-bottom: 20px;
+    margin-bottom: 12px;
+}
+
+/* Known borrower pick list (touch friendly, no keyboard needed) */
+.borrower-filter {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 10px;
+}
+
+.borrower-filter-letter {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 4px 8px;
+    font-size: 18px;
+    font-weight: 600;
+    background-color: var(--bg-tertiary);
+    color: var(--text-primary);
+    border: 2px solid var(--border-color);
+    border-radius: 8px;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+
+.borrower-filter-letter.active {
+    background-color: var(--accent-blue);
+    border-color: var(--accent-blue);
+    color: #ffffff;
+}
+
+.borrower-list {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    gap: 10px;
+    max-height: 150px;
+    overflow-y: auto;
+    padding-right: 10px; /* Keep chips clear of the scrollbar */
+    margin-bottom: 15px;
+}
+
+.borrower-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 20px;
+    font-size: 20px;
+    font-weight: 600;
+    background-color: var(--bg-secondary);
+    color: var(--text-primary);
+    border: 2px solid var(--border-color);
+    border-radius: 10px;
+    cursor: pointer;
+    min-height: 56px;
+    touch-action: manipulation;
+    transition: all 0.2s ease;
+}
+
+@media (hover: hover) {
+    .borrower-chip:hover {
+        border-color: var(--accent-blue);
+    }
+}
+
+.borrower-chip.selected {
+    background-color: var(--accent-blue);
+    border-color: var(--accent-blue);
+    color: #ffffff;
+}
+
+.borrower-chip .borrower-remove {
+    font-size: 18px;
+    opacity: 0.7;
+}
+
+.borrower-empty,
+.borrower-loading {
+    color: var(--text-secondary);
+    font-size: 17px;
+    padding: 4px 0 10px;
+}
+
+.borrower-new-label {
+    font-size: 17px !important;
+    font-weight: 500 !important;
+    opacity: 0.85;
+}
+
+/* Manage names lives in the checkout action row; it turns red while active */
+.borrower-manage.active {
+    color: var(--accent-red);
+    border-color: var(--accent-red);
 }
 
 .checkout-actions, .checkin-options {
@@ -577,11 +692,13 @@ body {
     align-items: center;
 }
 
-.result-item:hover {
-    border-color: var(--accent-blue);
-    background-color: var(--bg-tertiary);
-    transform: translateY(-2px);
-    box-shadow: var(--shadow);
+@media (hover: hover) {
+    .result-item:hover {
+        border-color: var(--accent-blue);
+        background-color: var(--bg-tertiary);
+        transform: translateY(-2px);
+        box-shadow: var(--shadow);
+    }
 }
 
 .result-item:active {
@@ -828,5 +945,70 @@ body {
     
     .shelf-picker {
         padding: 0 10px; /* Prevent select dropdowns from being cut off */
+    }
+    
+    /* Keep the borrower pick list usable on short kiosk screens */
+    .screen {
+        padding: 8px;
+    }
+    
+    .checkout-container {
+        gap: 6px;
+    }
+    
+    .checkout-container h2 {
+        font-size: 20px;
+    }
+    
+    #checkout-book-info, #checkin-book-info {
+        padding: 6px 14px;
+    }
+    
+    #checkout-book-info h3 {
+        font-size: 19px;
+    }
+    
+    .checkout-form label {
+        margin-bottom: 4px;
+        font-size: 16px;
+    }
+    
+    .checkout-form input {
+        padding: 10px 14px;
+        font-size: 17px;
+        margin-bottom: 6px;
+    }
+    
+    /* The alphabet row only appears for long lists (see kiosk.js), so on a
+       short screen it can keep full-size touch targets without crowding */
+    .borrower-filter {
+        gap: 6px;
+        margin-bottom: 6px;
+    }
+    
+    .borrower-filter-letter {
+        min-width: 42px;
+        min-height: 42px;
+        font-size: 17px;
+    }
+    
+    .borrower-list {
+        max-height: 104px;
+        gap: 8px;
+        margin-bottom: 4px;
+    }
+    
+    /* 44px chips + 8px gaps let two full rows (96px) fit inside the
+       100px list height without clipping the second row */
+    .borrower-chip {
+        padding: 8px 18px;
+        font-size: 19px;
+        min-height: 44px;
+    }
+    
+    .checkout-actions .btn {
+        padding: 12px 20px;
+        font-size: 17px;
+        min-height: 48px;
     }
 }
